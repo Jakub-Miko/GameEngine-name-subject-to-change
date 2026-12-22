@@ -25,6 +25,7 @@ struct ConfigBufferData {
     float depth_constant_b;
     glm::uvec3 cluster_grid_size;
     int light_count;
+    int directional_light_count;
     float near_plane;
     float far_plane;
     float opacity;
@@ -36,7 +37,8 @@ enum class DebugOverlayMode {
     TILES = 1,
     LIGHT_COUNT = 2,
     RADIUS = 3,
-    DEPTH_SLICE = 4
+    DEPTH_SLICE = 4,
+    SHADOW_CASCADE = 5,
 };
 
 struct PostProcessPassPreset;
@@ -78,7 +80,7 @@ void DebugOverlayPass::Setup(RenderPassResourceDefinnition& setup_builder) {
     overlay_opacity_prop = setup_builder.GetProperties()->SetProperty("Overlay Opacity", 0.5f).second;
     enable_debug_overlay_prop = setup_builder.GetProperties()->SetProperty("Enable post process overlay", true).second;
     debug_layer_mode_prop = setup_builder.GetProperties()->SetProperty("Debug overlay mode", MultiChoice( {
-        "Cluster grid", "Tiles", "Light count", "Radius", "Depth slice"
+        "Cluster grid", "Tiles", "Light count", "Radius", "Depth slice", "Shadow cascade"
     }, "Cluster grid")).second;
     cluster_grid_resolution = setup_builder.GetProperties()->SetProperty("Cluster grid resolution", glm::uvec3(CLUSTER_GRID_X, CLUSTER_GRID_Y, CLUSTER_GRID_Z)).second;
 }
@@ -100,6 +102,7 @@ void DebugOverlayPass::Render(RenderPipelineResourceManager& resource_manager) {
     config_buffer_data.opacity = overlay_opacity_prop->GetValueTyped();
     config_buffer_data.cluster_grid_size = glm::uvec3(cluster_grid_res.x, cluster_grid_res.y, cluster_grid_res.z);
     config_buffer_data.light_count = clustered_lights.num_of_point_lights;
+    config_buffer_data.directional_light_count = clustered_lights.num_of_directional_lights;
     config_buffer_data.depth_constant_a = camera.zFar / (camera.zFar - camera.zNear);;
     config_buffer_data.depth_constant_b = (-camera.zFar * camera.zNear) / (camera.zFar - camera.zNear);
     config_buffer_data.far_plane = camera.zFar;
@@ -116,6 +119,7 @@ void DebugOverlayPass::Render(RenderPipelineResourceManager& resource_manager) {
     list->SetRenderTarget(data->output_buffer);
     list->SetMaterial("GBufferMaterial", gbuffer_material);
     list->SetStorageBuffer("light_buffer", clustered_lights.point_light_buffer);
+    list->SetStorageBuffer("directional_light_buffer", clustered_lights.directional_light_buffer);
     list->SetStorageBuffer("light_assignment_buffer", clustered_lights.light_assignment_buffer);
     list->SetStorageBuffer("cluster_buffer", clustered_lights.cluster_buffer);
     list->SetTexture2D("light_accum_buffer", input_light_accum->GetBufferDescriptor().GetColorAttachmentAsTexture(0));

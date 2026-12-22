@@ -10,6 +10,10 @@
 			"name" : "light_buffer",
 			"type" : "storage_buffer"
 		},
+        {
+            "name" : "directional_light_buffer",
+			"type" : "storage_buffer"
+        },
 		{
 			"name" : "light_assignment_buffer",
 			"type" : "storage_buffer"
@@ -76,7 +80,7 @@ layout(set = 1, binding = 1) uniform sampler2D Normal;
 layout(set = 1, binding = 2) uniform sampler2D Roughness;
 layout(set = 1, binding = 3) uniform sampler2D DepthBuffer;
 
-layout(set = 0, binding = 4) uniform sampler2D LightAccumulationBuffer;
+layout(set = 0, binding = 5) uniform sampler2D LightAccumulationBuffer;
 
 layout(set = 0, binding = 0) uniform conf {
     mat4 projection_matrix;
@@ -85,6 +89,7 @@ layout(set = 0, binding = 0) uniform conf {
     float depth_constant_b;
     uvec3 cluster_grid_size;
     int light_count;
+    int directional_light_count;
     float near_plane;
     float far_plane;
     float opacity;
@@ -101,11 +106,30 @@ struct Light {
     float light_far_plane;
 };
 
+
+#ifndef HARD_CODE_CASCADES
+#define HARD_CODE_CASCADES 5
+#endif
+
+struct DirectionalLight {
+    mat4 light_matrix[HARD_CODE_CASCADES];
+    vec4 direction;
+    vec4 Light_Color;
+    vec2 shadowmap_pixel_size;
+    uint shadow_index;
+    float light_far_plane;
+    float shadow_bias;
+};
+
 layout(set = 0, binding = 1) readonly buffer light_buffer {
     Light lights[];
 };
 
-layout(std430, set=0, binding = 2) readonly buffer light_assignment_buffer
+layout(set = 0, binding = 2) readonly buffer directional_light_buffer {
+    DirectionalLight directional_light[];
+};
+
+layout(std430, set=0, binding = 3) readonly buffer light_assignment_buffer
 {
     uint light_assignment_indicies[];
 };
@@ -115,7 +139,7 @@ struct ClusterLightAssignment {
     uint count;
 };
 
-layout(std430, set=0, binding = 3) readonly buffer cluster_buffer
+layout(std430, set=0, binding = 4) readonly buffer cluster_buffer
 {
     ClusterLightAssignment cluster_assignments[];
 };
@@ -151,6 +175,17 @@ uint get_cluster_index(vec2 coords, float depth) {
     + cluster_coords.z * cluster_grid_size.x * cluster_grid_size.y;
 
     return index;
+}
+
+int get_cascade(vec3 view_space_pos) {
+    float depth = abs(view_space_pos.z);
+    depth -= near_plane;
+    depth /= far_plane - near_plane;
+    depth = sqrt(depth);
+    depth *= float(HARD_CODE_CASCADES);
+    int cascade = int(floor(depth));
+
+    return cascade;
 }
 
 #include <shaders/utils/NormalPacking.glsl>
@@ -189,6 +224,7 @@ vec3 random(uint x)
 #define LIGHT_COUNT 2
 #define RADIUS 3
 #define DEPTH_SLICE 4
+#define SHADOW_CASCADE 5
 
 
 void main() {
@@ -231,6 +267,11 @@ void main() {
     if(mode == TILES) {
         uvec2 cluster_coords = uvec2(min(uvec2(coords.xy * vec2(cluster_grid_size.xy)), cluster_grid_size.xy - 1u));
         color_out = vec4(random(cluster_coords.x + cluster_coords.y * cluster_grid_size.x), 1.0f);
+    }
+
+    if(mode == SHADOW_CASCADE) {
+        int cascade = get_cascade(gbuffer_data.view_space_pos);
+        color_out = vec4(random(cascade), 1.0f);
     }
 
 
