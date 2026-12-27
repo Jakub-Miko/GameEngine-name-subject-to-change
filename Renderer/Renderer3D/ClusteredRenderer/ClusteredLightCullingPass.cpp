@@ -190,6 +190,7 @@ void ClusteredLightCullingPass::Render(RenderPipelineResourceManager& resource_m
                         light_data.shadow_index = shadow.shadow_map->GetBufferDescriptor().depth_stencil_attachment.resource->GetResourceStoreIndex();
                         light_data.light_far_plane = shadow.far_plane;
                         light_data.light_near_plane = shadow.near_plane;
+                        light_data.screen_space_shadows_enabled = shadow.screen_space_shadows;
                     } else {
                         light_data.shadow_index = UINT32_MAX;
                     }
@@ -214,6 +215,7 @@ void ClusteredLightCullingPass::Render(RenderPipelineResourceManager& resource_m
                         light_data.shadow_index = shadow.shadow_map->GetBufferDescriptor().depth_stencil_attachment.resource->GetResourceStoreIndex();
                         light_data.light_far_plane = shadow.far_plane;
                         light_data.shadow_bias = shadow.shadow_bias;
+                        light_data.screen_space_shadows_enabled = shadow.screen_space_shadows;
                         light_data.shadowmap_pixel_size = glm::vec2(1.0f / (float)shadow.res_x, 1.0f / (float)shadow.res_y);
                     } else {
                         light_data.shadow_index = UINT32_MAX;

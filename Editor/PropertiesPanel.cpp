@@ -239,7 +239,7 @@ void PropertiesPanel::RenderProperties(Entity entity, const PropertiesPanel_pers
 		ImGui::DragFloat("Shadow bias", &shadow.shadow_bias);
 		ImGui::DragFloat("Shadow Map Near Plane", &shadow.near_plane);
 		ImGui::DragFloat("Shadow Map Far Plane", &shadow.far_plane);
-		
+		ImGui::Checkbox("Enable Screen-Space shadows", &shadow.screen_space_shadows);
 		ImGui::TreePop();
 	}
 

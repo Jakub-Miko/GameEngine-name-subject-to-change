@@ -102,6 +102,7 @@ struct PointLight {
 	uint shadow_index;
 	float light_far_plane;
 	float light_near_plane;
+	uint screen_space_shadows_enabled;
 };
 
 struct DirectionalLight {
@@ -112,6 +113,7 @@ struct DirectionalLight {
 	uint shadow_index;
 	float light_far_plane;
 	float shadow_bias;
+	uint screen_space_shadows_enabled;
 };
 
 struct Skylight {
@@ -227,6 +229,62 @@ float calculate_shadows_directional(vec3 view_space_pos, uint index, vec3 normal
 
 #define PCSS_SAMPLES 64
 
+vec3 clip_ray(vec3 origin, vec3 direction ,vec3 minimum, vec3 maximum, float w) {
+	vec3 signs = step(0.0, direction);
+	vec3 wall_distances = (mix(minimum, maximum, signs) - origin) / direction;
+	float t = min(wall_distances.x, min(wall_distances.y, wall_distances.z));
+	t = w > 0.0 ? min(t, 1.0) : t;
+	return t*direction;
+}
+
+#define NUM_OF_SAMPLES 256
+#define SSS_DEPTH_THICKENSS 0.02
+#define SSS_DEPTH_BIAS 0.002
+
+float linear_depth(float d) {
+	return depth_constant_b / (d - depth_constant_a);
+}
+
+int march_ray(vec3 origin, vec3 scaled_direction) {
+	// ray length in pixels along its longer screen axis
+	vec2 pixels = abs(scaled_direction.xy) * 0.5 / pixel_size;
+	float ray_pixels = max(max(pixels.x, pixels.y), 1.0);
+
+	vec3 pixel_step = scaled_direction / ray_pixels;   // one pixel in x/y, matching depth in z
+	int steps = min(int(ray_pixels), NUM_OF_SAMPLES);
+
+	float previous_depth = linear_depth(origin.z);
+
+	for(int i = 1; i <= steps; i++) {
+		vec3 p = origin + float(i) * pixel_step;
+		vec2 uv = p.xy * vec2(0.5, -0.5) + 0.5;
+
+		float ray_depth = linear_depth(p.z);
+		float diff = ray_depth - linear_depth(texture(DepthBuffer, uv).x);
+
+		float bias = ray_depth * SSS_DEPTH_BIAS;
+		float thickness = max(ray_depth * SSS_DEPTH_THICKENSS, abs(ray_depth - previous_depth));
+		previous_depth = ray_depth;
+
+		if(diff > bias && diff < bias + thickness) return 1;
+	}
+	return 0;
+}
+
+float calculate_screen_space_shadows(vec3 view_space_pos, vec3 light_view_space_pos, vec2 coords) {
+	vec4 light_pos = projection_matrix * vec4(light_view_space_pos,1);
+	light_pos.xyz /= light_pos.w;
+	vec4 screen_pos = projection_matrix * vec4(view_space_pos,1);
+	screen_pos /= screen_pos.w;
+
+	vec3 screen_space_dir = (light_pos.xyz - screen_pos.xyz) * sign(light_pos.w);
+	screen_space_dir = clip_ray(screen_pos.xyz, screen_space_dir, vec3(-1,-1,0), vec3(1,1,1), light_pos.w);
+
+	int hit = march_ray(screen_pos.xyz, screen_space_dir);
+
+	return hit == 1 ? 0.0 : 1.0;
+}
+
 float calculate_shadows_point(vec3 view_space_pos, uint index, vec3 normal) {
 	vec3 light_space_pos = (point_lights[index].light_matrix * vec4(view_space_pos, 1.0)).xyz + normal * 0.02;
 	float light_size_uv = point_lights[index].area / (point_lights[index].light_near_plane);
@@ -285,10 +343,14 @@ vec3 ComputeSkylight(uint index, vec3 normal, vec3 view_space_pos, vec3 color, f
 	return vec3(color.xyz * skylights[index].Light_Color.xyz * skylights[index].Light_Color.w * (diffuse_contribution + specular_contribution));
 }
 
-vec3 ComputePointLight(uint light_index, vec3 normals, vec3 view_space_pos, vec3 color, float roughness, float metallic) {
+vec3 ComputePointLight(uint light_index, vec3 normals, vec3 view_space_pos, vec3 color, float roughness, float metallic, vec2 coords) {
 	float shadow_contrib = 1.0f;
 	if(point_lights[light_index].shadow_index != ~uint(0)) {
 		shadow_contrib *= calculate_shadows_point(view_space_pos, light_index, normals);
+	}
+
+	if(point_lights[light_index].screen_space_shadows_enabled == 1) {
+		shadow_contrib *= calculate_screen_space_shadows(view_space_pos, point_lights[light_index].position_and_radius.xyz, coords);
 	}
 
 	vec3 light_direction = vec3(point_lights[light_index].position_and_radius) - view_space_pos;
@@ -302,13 +364,18 @@ vec3 ComputePointLight(uint light_index, vec3 normals, vec3 view_space_pos, vec3
 							 color, roughness, metallic) * light_radiance;
 }
 
-vec3 ComputeDirectionalLight(uint light_index, vec3 normals, vec3 view_space_pos, vec3 color, float roughness, float metallic) {
+vec3 ComputeDirectionalLight(uint light_index, vec3 normals, vec3 view_space_pos, vec3 color, float roughness, float metallic, vec2 coords) {
 	float shadow_contrib = 1.0f;
 	if(directional_lights[light_index].shadow_index != ~uint(0)) {
 		shadow_contrib *= calculate_shadows_directional(view_space_pos, light_index, normals);
 	}
 
 	vec3 light_direction = normalize(vec3(directional_lights[light_index].direction));
+
+	if(directional_lights[light_index].screen_space_shadows_enabled == 1) {
+		shadow_contrib *= calculate_screen_space_shadows(view_space_pos, view_space_pos - light_direction, coords);
+	}
+
 	vec3 light_radiance = directional_lights[light_index].Light_Color.xyz * directional_lights[light_index].Light_Color.w;
 	light_radiance *= shadow_contrib;
 	vec4 Light_Color = directional_lights[light_index].Light_Color;
@@ -338,7 +405,7 @@ void main() {
 
 	for(uint i = 0; i < directional_light_count; i++) {
 		color += vec3(ComputeDirectionalLight(i, gbuffer_data.normals, gbuffer_data.view_space_pos_and_depth.xyz,
-											  gbuffer_data.color, gbuffer_data.roughness, gbuffer_data.metallic));
+											  gbuffer_data.color, gbuffer_data.roughness, gbuffer_data.metallic, coords));
 	}
 
 	for(uint i = 0; i < skylight_count; i++) {
@@ -350,7 +417,7 @@ void main() {
 	for(uint i = assignment.start_index; i < end; i++) {
 		uint light_index = light_assignment_indicies[i];
 		color += vec3(ComputePointLight(light_index, gbuffer_data.normals, gbuffer_data.view_space_pos_and_depth.xyz,
-											gbuffer_data.color, gbuffer_data.roughness, gbuffer_data.metallic));
+											gbuffer_data.color, gbuffer_data.roughness, gbuffer_data.metallic, coords));
 	}
 	color_out = vec4(color,1.0);
 }

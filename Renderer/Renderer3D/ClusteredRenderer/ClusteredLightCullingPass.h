@@ -28,7 +28,8 @@ struct ClusteredPointLightData {
     uint32_t shadow_index;
     float light_far_plane;
     float light_near_plane;
-    uint32_t padding[3];
+    uint32_t screen_space_shadows_enabled;
+    uint32_t padding[2];
 };
 
 struct ClusteredSkyLightData {
@@ -46,7 +47,8 @@ struct ClusteredDirectionalLightData {
     uint32_t shadow_index;
     float light_far_plane;
     float shadow_bias;
-    uint8_t padding[12];
+    uint32_t screen_space_shadows_enabled;
+    uint8_t padding[8];
 };
 
 class ClusteredLightCullingPass : public RenderPass {

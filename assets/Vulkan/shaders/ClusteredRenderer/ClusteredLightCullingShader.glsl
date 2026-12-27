@@ -54,6 +54,7 @@ struct Light {
     uint shadow_index;
     float light_far_plane;
     float light_near_plane;
+    uint screen_space_shadows_enabled;
 };
 
 layout(std430, set=0, binding = 1) readonly buffer light_buffer

@@ -7,8 +7,9 @@
 class ShadowCasterComponent {
 	RUNTIME_TAG("ShadowCasterComponent")
 public:
-	ShadowCasterComponent(int width = 800, int height = 800, float near_plane = 0.1f, float far_plane = 500.0f,float shadow_bias = 0.15f);
-	ShadowCasterComponent(const ShadowCasterComponent& other) : res_x(other.res_x), res_y(other.res_y), cascades(other.cascades), near_plane(other.near_plane), far_plane(other.far_plane), shadow_bias(other.shadow_bias) {}
+	ShadowCasterComponent(int width = 800, int height = 800, float near_plane = 0.1f, float far_plane = 500.0f,float shadow_bias = 0.15f, bool screen_space_shadows = false);
+	ShadowCasterComponent(const ShadowCasterComponent& other) : res_x(other.res_x), res_y(other.res_y), cascades(other.cascades),
+		near_plane(other.near_plane), far_plane(other.far_plane), shadow_bias(other.shadow_bias), screen_space_shadows((other.screen_space_shadows)) {}
 	~ShadowCasterComponent() {
 
 	}
@@ -17,6 +18,7 @@ public:
 	float near_plane = 0.1f, far_plane = 500.0f;
 	float shadow_bias = 0.15f;
 	glm::mat4 light_view_matrix = glm::mat4(1.0);
+	bool screen_space_shadows = false;
 };
 
 template<>

@@ -23,6 +23,7 @@
 #version 430
 
 layout(set = 0, binding = 0) uniform config_buffer
+
 {
 	uvec3 cluster_dimensions;
 	float near_plane;
