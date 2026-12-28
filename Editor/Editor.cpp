@@ -98,7 +98,7 @@ void Editor::Run()
 		auto load_id = ImGui::GetID("Load Dialog");
 		auto load_external_id = ImGui::GetID("Load External Dialog");
 		auto mat_id = ImGui::GetID("Empty Material Dialog");
-		auto import_id = ImGui::GetID("Import Mesh Dialog");
+		auto import_id = ImGui::GetID("Import Scene Dialog");
 		auto Viewport_Settings_id = ImGui::GetID("Viewport Settings");
 		auto import_text_id = ImGui::GetID("Import Texture Dialog");
 		if (are_files_dropped) {
@@ -168,7 +168,7 @@ void Editor::Run()
 		}
 
 		if (ImGui::BeginMenu("Import")) {
-			if (ImGui::MenuItem("Import Mesh")) {
+			if (ImGui::MenuItem("Import Scene")) {
 				ImGui::OpenPopup(import_id);
 			};
 

@@ -46,6 +46,7 @@ layout(set = 1, binding = 0) uniform material{
 	float roughness_gain;
 	float metallic_bias;
 	float metallic_gain;
+	float height_scale;
 };
 
 void main() {
@@ -80,6 +81,7 @@ layout(location = 3) out uint ids_out;
 layout(set = 1, binding = 1) uniform sampler2D Color;
 layout(set = 1, binding = 2) uniform sampler2D Normal;
 layout(set = 1, binding = 3) uniform sampler2D Roughness;
+layout(set = 1, binding = 4) uniform sampler2D Heightmap;
 
 layout(set = 1, binding = 0) uniform material{
 	vec4 Base_Color;
@@ -87,6 +89,7 @@ layout(set = 1, binding = 0) uniform material{
 	float roughness_gain;
 	float metallic_bias;
 	float metallic_gain;
+	float height_scale;
 };
 
 layout(push_constant) uniform model_view {
@@ -95,15 +98,30 @@ layout(push_constant) uniform model_view {
 };
 
 #include <shaders/utils/NormalPacking.glsl>
+#include <shaders/utils/Parallax.glsl>
 
 void main() {
+	vec3 view_dir = normalize(transpose(TBN) * -pos_fragment);
+	vec3 adjusted_uvs_and_depth = ParallaxOcclusionMapping(uv_fragment, view_dir, height_scale);
 	ids_out = entity_id;
-	color_out = vec4(texture(Color,uv_fragment).xyz,1) * Base_Color;
-vec4 pbr = vec4(texture(Roughness, uv_fragment).xyz, 1.0);
-pbr.y = clamp(pbr.y * roughness_gain + roughness_bias, 0.0, 1.0);
-pbr.z = clamp(pbr.z * metallic_gain + metallic_bias, 0.0, 1.0);
-roughness_out = pbr;
-	normal_out = PackNormals(normalize(vec3(TBN * (texture(Normal, uv_fragment).rgb * 2.0 - 1.0))));
+	color_out = vec4(texture(Color,adjusted_uvs_and_depth.xy).xyz,1) * Base_Color;
+	vec4 pbr = vec4(texture(Roughness, adjusted_uvs_and_depth.xy).xyz, 1.0);
+	pbr.y = clamp(pbr.y * roughness_gain + roughness_bias, 0.0, 1.0);
+	pbr.z = clamp(pbr.z * metallic_gain + metallic_bias, 0.0, 1.0);
+
+
+	float units_per_uv = length(dFdx(pos_fragment)) / max(length(dFdx(uv_fragment)), 1e-8);
+	float below = adjusted_uvs_and_depth.z * units_per_uv;   // depth under the surface
+
+	vec3 ng = normalize(normal_fragment);
+	float k = below / max(-dot(ng, pos_fragment), 0.2 * length(pos_fragment));
+	pbr.x = -pos_fragment.z * (1.0 + k);
+
+
+	roughness_out = pbr;
+	vec3 n_ts = texture(Normal, adjusted_uvs_and_depth.xy).rgb * 2.0 - 1.0;
+	n_ts.y = -n_ts.y;
+	normal_out = PackNormals(normalize(TBN * n_ts));
 }
 
 #end

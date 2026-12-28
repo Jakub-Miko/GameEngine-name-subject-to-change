@@ -33,9 +33,11 @@ void TextureManager::MakeTextureFromImage(const std::string& input_image_path, c
 
         //In Vulkan, force rgb images into rgba format
         stbi_info(input_image_path.c_str(), &x, &y, &ch);
-        int n = 0;
+        int n = ch;
         if(ch == 3)
             n = 4;
+        if(ch == 2)
+            n = 1;
 
         unsigned char* image = stbi_load(input_image_path.c_str(), &x, &y, &ch, n);
         if(!image) {
@@ -49,7 +51,7 @@ void TextureManager::MakeTextureFromImage(const std::string& input_image_path, c
         auto desc = sampler;
 
         output_file << "texture_info_vulkan_format\n";
-        output_file << x << " " << y << " " << ch << "\n";
+        output_file << x << " " << y << " " << n << "\n";
         output_file << "ldr\n";
         output_file << "sampler\n";
         output_file << (int)desc.AddressMode_U << " " << (int)desc.AddressMode_V << " " << (int)desc.AddressMode_W <<
@@ -61,7 +63,7 @@ void TextureManager::MakeTextureFromImage(const std::string& input_image_path, c
         output_file << desc.min_LOD << "\n";
 
         output_file << "texture\n";
-        output_file.write(const_cast<const char*>((char*)image), x * y * ch);
+        output_file.write(const_cast<const char*>((char*)image), x * y * n);
         output_file << "\nend";
 
         output_file.close();
@@ -73,9 +75,11 @@ void TextureManager::MakeTextureFromImage(const std::string& input_image_path, c
 
         //In Vulkan, force rgb images into rgba format
         stbi_info(input_image_path.c_str(), &x, &y, &ch);
-        int n = 0;
+        int n = ch;
         if(ch == 3)
             n = 4;
+        if(ch == 2)
+            n = 1;
 
         float* image = stbi_loadf(input_image_path.c_str(), &x, &y, &ch, n);
         if(!image) {
@@ -89,7 +93,7 @@ void TextureManager::MakeTextureFromImage(const std::string& input_image_path, c
         auto desc = sampler;
 
         output_file << "texture_info_vulkan_format\n";
-        output_file << x << " " << y << " " << ch << "\n";
+        output_file << x << " " << y << " " << n << "\n";
         output_file << "hdr\n";
         output_file << "sampler\n";
         output_file << (int)desc.AddressMode_U << " " << (int)desc.AddressMode_V << " " << (int)desc.AddressMode_W <<
@@ -101,7 +105,7 @@ void TextureManager::MakeTextureFromImage(const std::string& input_image_path, c
         output_file << desc.min_LOD << "\n";
 
         output_file << "texture\n";
-        output_file.write(const_cast<const char*>((char*)image), x * y * ch * sizeof(float));
+        output_file.write(const_cast<const char*>((char*)image), x * y * n * sizeof(float));
         output_file << "\nend";
 
         output_file.close();
@@ -263,24 +267,18 @@ std::shared_ptr<RenderTexture2DResource> TextureManager::LoadTextureFromFile(
 
     //Create the texture, upload data into it and optionally generate mip maps.
     RenderTexture2DDescriptor texture_desc = {};
-    if(!is_hdr) {
-        if(is_vulkan_context) {
-            texture_desc.format = TextureFormat::RGBA_UNSIGNED_CHAR;
-        }
-        else {
-            texture_desc.format = texture.channels == 3
-                                      ? TextureFormat::RGB_UNSIGNED_CHAR
-                                      : TextureFormat::RGBA_UNSIGNED_CHAR;
-        }
-    }
-    else {
-        if(is_vulkan_context) {
-            texture_desc.format = TextureFormat::RGBA_32FLOAT;
-        }
-        else {
-            texture_desc.format = TextureFormat::RGB_32FLOAT;
-        }
-    }
+    int channels = texture.channels;
+    if (is_vulkan_context && channels == 3) channels = 4;
+
+    if (channels == 1)
+        texture_desc.format = is_hdr ? TextureFormat::R_32FLOAT : TextureFormat::R_UNSIGNED_CHAR;
+    else if (channels == 4)
+        texture_desc.format = is_hdr ? TextureFormat::RGBA_32FLOAT : TextureFormat::RGBA_UNSIGNED_CHAR;
+    else if (channels == 3)   // only reachable in OpenGL
+        texture_desc.format = is_hdr ? TextureFormat::RGB_32FLOAT : TextureFormat::RGB_UNSIGNED_CHAR;
+    else
+        throw std::runtime_error("Unsupported channel count: " + file_path);
+
     texture_desc.height = texture.res_y;
     texture_desc.width = texture.res_x;
 

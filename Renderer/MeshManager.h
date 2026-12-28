@@ -141,8 +141,6 @@ public:
 	MeshManager& operator=(const MeshManager& ref) = delete;
 	MeshManager& operator=(MeshManager&& ref) = delete;	
 
-	void MakeMeshFromObjectFile(const std::string& in_file_path, const std::string& out_file_path, const VertexLayout& normal_layout, const VertexLayout& skeletal_mesh_layout, int mesh_index = 0);
-
 	std::shared_ptr<Mesh> LoadMeshFromFileAsync(const std::string& file_path);
 
 	std::shared_ptr<Mesh> LoadMeshFromProxyAsync(std::shared_ptr<MeshProxy> mesh_proxy);

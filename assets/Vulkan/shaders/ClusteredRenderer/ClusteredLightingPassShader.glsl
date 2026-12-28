@@ -206,7 +206,15 @@ float calculate_shadows_directional(vec3 view_space_pos, uint index, vec3 normal
 	depth *= float(HARD_CODE_CASCADES);
 	int cascade = int(floor(depth));
 
-	vec3 offset_view_space_pos = view_space_pos + normal * directional_lights[index].shadow_bias * (cascade+1);
+	mat4 m = directional_lights[index].light_matrix[cascade];
+	float texel_size = 2.0 * directional_lights[index].shadowmap_pixel_size.x
+	/ length(vec3(m[0][0], m[1][0], m[2][0]));
+
+	vec3 to_light = -normalize(directional_lights[index].direction.xyz);
+	float n_dot_l = clamp(dot(normal, to_light), 0.0, 1.0);
+	float slope = sqrt(1.0 - n_dot_l * n_dot_l);
+
+	vec3 offset_view_space_pos = view_space_pos + normal * directional_lights[index].shadow_bias * texel_size * max(slope, 0.1);
 	vec4 light_space_pos = directional_lights[index].light_matrix[cascade] * vec4(offset_view_space_pos,1.0);
 	vec3 light_space_coords = light_space_pos.xyz / light_space_pos.w;
 	float current_depth = light_space_coords.z;
@@ -238,55 +246,73 @@ vec3 clip_ray(vec3 origin, vec3 direction ,vec3 minimum, vec3 maximum, float w) 
 }
 
 #define NUM_OF_SAMPLES 256
-#define SSS_DEPTH_THICKENSS 0.02
-#define SSS_DEPTH_BIAS 0.002
+#define SSS_DEPTH_THICKENSS 0.01
+#define SSS_DEPTH_BIAS 0.003
+#define FADE_SAMPLES 64
+#define SSS_MAX_LENGTH 0.3
 
 float linear_depth(float d) {
 	return depth_constant_b / (d - depth_constant_a);
 }
 
-int march_ray(vec3 origin, vec3 scaled_direction) {
-	// ray length in pixels along its longer screen axis
+bool ray_hit(vec3 p, inout float previous_depth) {
+	vec2 uv = p.xy * vec2(0.5, -0.5) + 0.5;
+
+	float ray_depth = linear_depth(p.z);
+	float diff = ray_depth - texture(Material, uv).x;
+
+	float bias = ray_depth * SSS_DEPTH_BIAS;
+	float thickness = max(ray_depth * SSS_DEPTH_THICKENSS, abs(ray_depth - previous_depth));
+	previous_depth = ray_depth;
+
+	return diff > bias && diff < bias + thickness;
+}
+
+float march_ray(vec3 origin, vec3 scaled_direction) {
 	vec2 pixels = abs(scaled_direction.xy) * 0.5 / pixel_size;
 	float ray_pixels = max(max(pixels.x, pixels.y), 1.0);
 
-	vec3 pixel_step = scaled_direction / ray_pixels;   // one pixel in x/y, matching depth in z
+	vec3 pixel_step = scaled_direction / ray_pixels;
 	int steps = min(int(ray_pixels), NUM_OF_SAMPLES);
+	int solid_steps = max(steps - FADE_SAMPLES, 0);
 
 	float previous_depth = linear_depth(origin.z);
 
-	for(int i = 1; i <= steps; i++) {
-		vec3 p = origin + float(i) * pixel_step;
-		vec2 uv = p.xy * vec2(0.5, -0.5) + 0.5;
-
-		float ray_depth = linear_depth(p.z);
-		float diff = ray_depth - linear_depth(texture(DepthBuffer, uv).x);
-
-		float bias = ray_depth * SSS_DEPTH_BIAS;
-		float thickness = max(ray_depth * SSS_DEPTH_THICKENSS, abs(ray_depth - previous_depth));
-		previous_depth = ray_depth;
-
-		if(diff > bias && diff < bias + thickness) return 1;
+	for (int i = 1; i <= solid_steps; i++) {
+		if (ray_hit(origin + float(i) * pixel_step, previous_depth)) return 0.0;
 	}
-	return 0;
+
+	for (int i = solid_steps + 1; i <= steps; i++) {
+		if (ray_hit(origin + float(i) * pixel_step, previous_depth)) {
+			return float(i - solid_steps) / float(steps - solid_steps + 1);
+		}
+	}
+
+	return 1.0;
 }
 
 float calculate_screen_space_shadows(vec3 view_space_pos, vec3 light_view_space_pos, vec2 coords) {
-	vec4 light_pos = projection_matrix * vec4(light_view_space_pos,1);
+	float offset_depth = texture(Material, coords).x;
+	vec3 start = view_space_pos * (offset_depth / -view_space_pos.z);
+
+	vec3 to_light = light_view_space_pos - start;
+	float dist = length(to_light);
+	vec3 target = start + to_light / dist * min(dist, SSS_MAX_LENGTH);
+
+	vec4 light_pos = projection_matrix * vec4(target, 1.0);
 	light_pos.xyz /= light_pos.w;
-	vec4 screen_pos = projection_matrix * vec4(view_space_pos,1);
+
+	vec4 screen_pos = projection_matrix * vec4(start,1);
 	screen_pos /= screen_pos.w;
 
 	vec3 screen_space_dir = (light_pos.xyz - screen_pos.xyz) * sign(light_pos.w);
 	screen_space_dir = clip_ray(screen_pos.xyz, screen_space_dir, vec3(-1,-1,0), vec3(1,1,1), light_pos.w);
 
-	int hit = march_ray(screen_pos.xyz, screen_space_dir);
-
-	return hit == 1 ? 0.0 : 1.0;
+	return march_ray(screen_pos.xyz, screen_space_dir);
 }
 
 float calculate_shadows_point(vec3 view_space_pos, uint index, vec3 normal) {
-	vec3 light_space_pos = (point_lights[index].light_matrix * vec4(view_space_pos, 1.0)).xyz + normal * 0.02;
+	vec3 light_space_pos = (point_lights[index].light_matrix * vec4(view_space_pos, 1.0)).xyz + normal * 0.02; // TODO: wrong order ?
 	float light_size_uv = point_lights[index].area / (point_lights[index].light_near_plane);
 	float receiver_depth = length(light_space_pos);
 	float min_blocker_dist = max(point_lights[index].light_near_plane, point_lights[index].area);
@@ -350,7 +376,7 @@ vec3 ComputePointLight(uint light_index, vec3 normals, vec3 view_space_pos, vec3
 	}
 
 	if(point_lights[light_index].screen_space_shadows_enabled == 1) {
-		shadow_contrib *= calculate_screen_space_shadows(view_space_pos, point_lights[light_index].position_and_radius.xyz, coords);
+		shadow_contrib = min(shadow_contrib, calculate_screen_space_shadows(view_space_pos, point_lights[light_index].position_and_radius.xyz, coords));
 	}
 
 	vec3 light_direction = vec3(point_lights[light_index].position_and_radius) - view_space_pos;
@@ -373,7 +399,7 @@ vec3 ComputeDirectionalLight(uint light_index, vec3 normals, vec3 view_space_pos
 	vec3 light_direction = normalize(vec3(directional_lights[light_index].direction));
 
 	if(directional_lights[light_index].screen_space_shadows_enabled == 1) {
-		shadow_contrib *= calculate_screen_space_shadows(view_space_pos, view_space_pos - light_direction, coords);
+		shadow_contrib = min(shadow_contrib, calculate_screen_space_shadows(view_space_pos, view_space_pos - light_direction*1000.0, coords));
 	}
 
 	vec3 light_radiance = directional_lights[light_index].Light_Color.xyz * directional_lights[light_index].Light_Color.w;

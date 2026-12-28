@@ -31,6 +31,11 @@
             "default_value": 1.0
         },
         {
+            "name": "heigh_scale",
+            "type": "FLOAT",
+            "default_value": 0.0
+        },
+        {
             "name": "Color",
             "type": "texture_2D"
         },
@@ -41,6 +46,10 @@
         },
         {
             "name": "Roughness",
+            "type": "texture_2D"
+        },
+        {
+            "name": "Heightmap",
             "type": "texture_2D"
         }
     ]

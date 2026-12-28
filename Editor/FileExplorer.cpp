@@ -11,6 +11,9 @@
 #include <Renderer/MeshManager.h>
 #include <Renderer/TextureManager.h>
 
+#include "dependencies/assimp/code/AssetLib/COB/COBScene.h"
+#include "World/AssimpSceneProxy.h"
+
 FileExplorer::FileExplorer() : current_path("asset:"_path)
 {
 	import_dest_buffer = new char[text_buffer_size];
@@ -48,10 +51,22 @@ void FileExplorer::Render()
 	}
 
 	try {
-		if (ImGui::BeginPopupModal("Import Mesh Dialog", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+		if (ImGui::BeginPopupModal("Import Scene Dialog", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
 
 			bool source_enter = ImGui::InputText("Source_file", import_source_buffer, text_buffer_size, ImGuiInputTextFlags_EnterReturnsTrue);
+			ImGui::SameLine();
+			if (ImGui::Button("Set Selected")) {
+				std::string path = FileManager::Get()->GetPathRelative(Editor::Get()->GetSelectedFilePath());
+				memcpy(import_source_buffer, path.c_str(), std::min((int)path.size(), text_buffer_size));
+				import_source_buffer[std::min((int)path.size(), text_buffer_size)] = '\0';
+			}
 			bool dest_enter = ImGui::InputText("Destination_file", import_dest_buffer, text_buffer_size, ImGuiInputTextFlags_EnterReturnsTrue);
+			ImGui::SameLine();
+			if (ImGui::Button("Set Selected")) {
+				std::string path = FileManager::Get()->GetPathRelative(Editor::Get()->GetSelectedFilePath());
+				memcpy(import_dest_buffer, path.c_str(), std::min((int)path.size(), text_buffer_size));
+				import_dest_buffer[std::min((int)path.size(), text_buffer_size)] = '\0';
+			}
 			
 			if (source_enter) {
 				ImGui::SetKeyboardFocusHere(-1);
@@ -69,7 +84,8 @@ void FileExplorer::Render()
 				if (!(std::filesystem::exists(std::filesystem::path(source_absolute)) && (extension == ".obj" || extension == ".dae" || extension == ".fbx"))) throw std::runtime_error("Source file either doesn't exist or is not in a supported file format");
 				std::string dest_absolute = FileManager::Get()->GetPath(import_dest_buffer);
 
-				MeshManager::Get()->MakeMeshFromObjectFile(source_absolute, dest_absolute, *VertexLayoutFactory<MeshPreset>::GetLayout(), *VertexLayoutFactory<SkeletalMeshPreset>::GetLayout());
+				auto scene = std::make_shared<AssimpSceneProxy>(source_absolute, 1, dest_absolute);
+				scene->LoadScene(Application::GetWorld());
 
 				ImGui::CloseCurrentPopup();
 				import_dest_buffer[0] = '\0';
@@ -114,7 +130,21 @@ void FileExplorer::Render()
 			sampler_desc.max_LOD = max_lod;
 
 			bool source_enter = ImGui::InputText("Source_file", import_source_buffer, text_buffer_size, ImGuiInputTextFlags_EnterReturnsTrue);
+			ImGui::SameLine();
+			if (ImGui::Button("Set Selected")) {
+				std::string path = FileManager::Get()->GetPathRelative(Editor::Get()->GetSelectedFilePath());
+				memcpy(import_source_buffer, path.c_str(), std::min((int)path.size(), text_buffer_size));
+				import_source_buffer[std::min((int)path.size(), text_buffer_size)] = '\0';
+			}
+
 			bool dest_enter = ImGui::InputText("Destination_file", import_dest_buffer, text_buffer_size, ImGuiInputTextFlags_EnterReturnsTrue);
+			ImGui::SameLine();
+			if (ImGui::Button("Set Selected")) {
+				std::string path = FileManager::Get()->GetPathRelative(Editor::Get()->GetSelectedFilePath());
+				memcpy(import_dest_buffer, path.c_str(), std::min((int)path.size(), text_buffer_size));
+				import_dest_buffer[std::min((int)path.size(), text_buffer_size)] = '\0';
+			}
+
 
 			if (source_enter) {
 				ImGui::SetKeyboardFocusHere(-1);

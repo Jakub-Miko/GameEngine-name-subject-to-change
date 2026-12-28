@@ -78,6 +78,7 @@ layout(location = 2) out vec4 roughness_out;
 layout(set = 1, binding = 1) uniform sampler2D Color;
 layout(set = 1, binding = 2) uniform sampler2D Normal;
 layout(set = 1, binding = 3) uniform sampler2D Roughness;
+layout(set = 1, binding = 4) uniform sampler2D Heightmap;
 
 layout(set = 1, binding = 0) uniform material{
 	vec4 Base_Color;
@@ -92,10 +93,13 @@ layout(set = 1, binding = 0) uniform material{
 void main() {
 	color_out = vec4(texture(Color,uv_fragment).xyz,1) * Base_Color;
 	vec4 pbr = vec4(texture(Roughness, uv_fragment).xyz, 1.0);
-pbr.y = clamp(pbr.y * roughness_gain + roughness_bias, 0.0, 1.0);
-pbr.z = clamp(pbr.z * metallic_gain + metallic_bias, 0.0, 1.0);
+	pbr.x = texture(Heightmap, uv_fragment).x;
+	pbr.y = clamp(pbr.y * roughness_gain + roughness_bias, 0.0, 1.0);
+	pbr.z = clamp(pbr.z * metallic_gain + metallic_bias, 0.0, 1.0);
 	roughness_out = pbr;
-	normal_out = PackNormals(normalize(vec3(TBN * (texture(Normal, uv_fragment).rgb * 2.0 - 1.0))));
+	vec3 n_ts = texture(Normal, uv_fragment).rgb * 2.0 - 1.0;
+	n_ts.y = -n_ts.y;
+	normal_out = PackNormals(normalize(TBN * n_ts));
 }
 
 #end
