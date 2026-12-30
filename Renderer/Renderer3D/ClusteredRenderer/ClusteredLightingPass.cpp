@@ -51,6 +51,11 @@ struct ConfigData {
 	int skylight_count;
 	float near_plane;
 	float far_plane;
+	float screen_space_shadow_distance;
+	float screen_space_shadow_bias;
+	float screen_space_shadow_thickness;
+	uint32_t num_of_screenspace_shadow_samples;
+	uint32_t num_of_screenspace_shadow_fade_samples;
 };
 
 struct ClusteredLightingPass::internal_data {
@@ -189,6 +194,11 @@ void ClusteredLightingPass::Setup(RenderPassResourceDefinnition& setup_builder)
 	clustered_config.scalarize_lights = setup_builder.GetProperties()->SetProperty("Scalarize lights", true).second;
 	clustered_config.compute_tile_size = setup_builder.GetProperties()->SetProperty<uint32_t>("Compute tile size", 16).second;
 	clustered_config.needs_update = setup_builder.GetProperties()->SetProperty("Update clustered shading settings", DynamicPropertyAction()).second;
+	clustered_config.screen_space_shadow_bias = setup_builder.GetProperties()->SetProperty("Screen Space Shadow Bias", 0.003f).second;
+	clustered_config.screen_space_shadow_distance = setup_builder.GetProperties()->SetProperty("Screen Space Shadow Distance", 0.3f).second;
+	clustered_config.screen_space_shadow_thickness = setup_builder.GetProperties()->SetProperty("Screen Space Shadow Thickness", 0.01f).second;
+	clustered_config.num_of_screenspace_shadow_fade_samples = setup_builder.GetProperties()->SetProperty<uint32_t>("Screen Space Shadow Fade Samples", 64).second;
+	clustered_config.num_of_screenspace_shadow_samples = setup_builder.GetProperties()->SetProperty<uint32_t>("Screen Space Shadow Samples", 256).second;
 	cluster_grid_resolution = setup_builder.GetProperties()->SetProperty("Cluster grid resolution", glm::uvec3(CLUSTER_GRID_X, CLUSTER_GRID_Y, CLUSTER_GRID_Z)).second;
 
 	InitPassData();
@@ -344,6 +354,11 @@ void ClusteredLightingPass::RenderLights(RenderPipelineResourceManager& resource
 	config_data.pixel_size = pixel_size;
 	config_data.projection_matrix = props.projection;
 	config_data.inverse_view_matrix = glm::inverse(props.view);
+	config_data.num_of_screenspace_shadow_fade_samples = clustered_config.num_of_screenspace_shadow_fade_samples->GetValueTyped();
+	config_data.num_of_screenspace_shadow_samples = clustered_config.num_of_screenspace_shadow_samples->GetValueTyped();
+	config_data.screen_space_shadow_distance = clustered_config.screen_space_shadow_distance->GetValueTyped();
+	config_data.screen_space_shadow_thickness = clustered_config.screen_space_shadow_thickness->GetValueTyped();
+	config_data.screen_space_shadow_bias = clustered_config.screen_space_shadow_bias->GetValueTyped();
 
 	RenderResourceManager::Get()->UploadDataToBuffer(list, data->constant_scene_buf, &config_data, sizeof(ConfigData), 0);
 

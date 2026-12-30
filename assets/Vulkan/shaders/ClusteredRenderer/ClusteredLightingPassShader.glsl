@@ -134,6 +134,11 @@ layout(set = 0, binding = 0) uniform conf {
 	int skylight_count;
 	float near_plane;
 	float far_plane;
+	float screen_space_shadow_distance;
+	float screen_space_shadow_bias;
+	float screen_space_shadow_thickness;
+	uint num_of_screenspace_shadow_samples;
+	uint num_of_screenspace_shadow_fade_samples;
 };
 
 layout(set = 0, binding = 1) readonly buffer point_light_buffer {
@@ -199,40 +204,50 @@ uint get_cluster_index(vec2 coords, float depth) {
 }
 
 float calculate_shadows_directional(vec3 view_space_pos, uint index, vec3 normal) {
-	float depth = abs(view_space_pos.z);
-	depth -= near_plane;
-	depth /= far_plane - near_plane;
-	depth = sqrt(depth);
-	depth *= float(HARD_CODE_CASCADES);
-	int cascade = int(floor(depth));
+	vec3 to_light = -normalize(directional_lights[index].direction.xyz);
+
+	// flat geometric normal (ignores normal map and parallax)
+	vec3 ng = normalize(cross(dFdx(view_space_pos), dFdy(view_space_pos)));
+	if (dot(ng, view_space_pos) > 0.0) ng = -ng;
+
+	// parallax: go to the recessed point, then toward the light back up to the surface
+	float d = texelFetch(Material, ivec2(gl_FragCoord.xy), 0).x;  // your offset depth target
+	vec3 displaced = view_space_pos * (d / -view_space_pos.z);
+	float below = max(dot(view_space_pos - displaced, ng), 0.0);
+	vec3 receiver = displaced + to_light * (below / max(dot(ng, to_light), 0.2));
+
+	float depth = (abs(receiver.z) - near_plane) / (far_plane - near_plane);
+	int cascade = clamp(int(sqrt(max(depth, 0.0)) * float(HARD_CODE_CASCADES)),
+						0, HARD_CODE_CASCADES - 1);
 
 	mat4 m = directional_lights[index].light_matrix[cascade];
 	float texel_size = 2.0 * directional_lights[index].shadowmap_pixel_size.x
 	/ length(vec3(m[0][0], m[1][0], m[2][0]));
 
-	vec3 to_light = -normalize(directional_lights[index].direction.xyz);
-	float n_dot_l = clamp(dot(normal, to_light), 0.0, 1.0);
+	float n_dot_l = clamp(dot(ng, to_light), 0.0, 1.0);
 	float slope = sqrt(1.0 - n_dot_l * n_dot_l);
 
-	vec3 offset_view_space_pos = view_space_pos + normal * directional_lights[index].shadow_bias * texel_size * max(slope, 0.1);
-	vec4 light_space_pos = directional_lights[index].light_matrix[cascade] * vec4(offset_view_space_pos,1.0);
+	vec3 offset_pos = receiver
+	+ ng * directional_lights[index].shadow_bias * texel_size * max(slope, 0.1);
+
+	vec4 light_space_pos = m * vec4(offset_pos, 1.0);
 	vec3 light_space_coords = light_space_pos.xyz / light_space_pos.w;
 	float current_depth = light_space_coords.z;
 	light_space_coords = light_space_coords * 0.5 + 0.5;
-	float accumulate = 0;
 
+	vec2 texel = directional_lights[index].shadowmap_pixel_size;
+	float accumulate = 0.0;
 	for (int x = -1; x <= 1; x++) {
 		for (int y = -1; y <= 1; y++) {
-			vec4 shadow_coords = vec4(light_space_coords.x + x * directional_lights[index].shadowmap_pixel_size.x,
-			(1 - light_space_coords.y) + y * directional_lights[index].shadowmap_pixel_size.y, cascade, current_depth);
-			accumulate += texture(DirectionalShadowMaps[directional_lights[index].shadow_index], shadow_coords);
-
+			vec4 shadow_coords = vec4(light_space_coords.x + x * texel.x,
+			(1.0 - light_space_coords.y) + y * texel.y,
+			cascade, current_depth);
+			accumulate += texture(DirectionalShadowMaps[directional_lights[index].shadow_index],
+								  shadow_coords);
 		}
 	}
-
-	return accumulate / 9;
+	return accumulate / 9.0;
 }
-
 #include <shaders/utils/poisson_disks.glsl>
 
 #define PCSS_SAMPLES 64
@@ -245,11 +260,6 @@ vec3 clip_ray(vec3 origin, vec3 direction ,vec3 minimum, vec3 maximum, float w) 
 	return t*direction;
 }
 
-#define NUM_OF_SAMPLES 256
-#define SSS_DEPTH_THICKENSS 0.01
-#define SSS_DEPTH_BIAS 0.003
-#define FADE_SAMPLES 64
-#define SSS_MAX_LENGTH 0.3
 
 float linear_depth(float d) {
 	return depth_constant_b / (d - depth_constant_a);
@@ -261,8 +271,8 @@ bool ray_hit(vec3 p, inout float previous_depth) {
 	float ray_depth = linear_depth(p.z);
 	float diff = ray_depth - texture(Material, uv).x;
 
-	float bias = ray_depth * SSS_DEPTH_BIAS;
-	float thickness = max(ray_depth * SSS_DEPTH_THICKENSS, abs(ray_depth - previous_depth));
+	float bias = ray_depth * screen_space_shadow_bias;
+	float thickness = max(ray_depth * screen_space_shadow_thickness, abs(ray_depth - previous_depth));
 	previous_depth = ray_depth;
 
 	return diff > bias && diff < bias + thickness;
@@ -273,8 +283,8 @@ float march_ray(vec3 origin, vec3 scaled_direction) {
 	float ray_pixels = max(max(pixels.x, pixels.y), 1.0);
 
 	vec3 pixel_step = scaled_direction / ray_pixels;
-	int steps = min(int(ray_pixels), NUM_OF_SAMPLES);
-	int solid_steps = max(steps - FADE_SAMPLES, 0);
+	int steps = min(int(ray_pixels), int(num_of_screenspace_shadow_samples));
+	int solid_steps = max(steps - int(num_of_screenspace_shadow_fade_samples), 0);
 
 	float previous_depth = linear_depth(origin.z);
 
@@ -297,7 +307,7 @@ float calculate_screen_space_shadows(vec3 view_space_pos, vec3 light_view_space_
 
 	vec3 to_light = light_view_space_pos - start;
 	float dist = length(to_light);
-	vec3 target = start + to_light / dist * min(dist, SSS_MAX_LENGTH);
+	vec3 target = start + to_light / dist * min(dist, screen_space_shadow_distance);
 
 	vec4 light_pos = projection_matrix * vec4(target, 1.0);
 	light_pos.xyz /= light_pos.w;
@@ -312,49 +322,58 @@ float calculate_screen_space_shadows(vec3 view_space_pos, vec3 light_view_space_
 }
 
 float calculate_shadows_point(vec3 view_space_pos, uint index, vec3 normal) {
-	vec3 light_space_pos = (point_lights[index].light_matrix * vec4(view_space_pos, 1.0)).xyz + normal * 0.02; // TODO: wrong order ?
-	float light_size_uv = point_lights[index].area / (point_lights[index].light_near_plane);
+	vec3 to_light = normalize(point_lights[index].position_and_radius.xyz - view_space_pos);
+
+	// flat geometric normal (ignores normal map and parallax)
+	vec3 ng = normalize(cross(dFdx(view_space_pos), dFdy(view_space_pos)));
+	if (dot(ng, view_space_pos) > 0.0) ng = -ng;
+
+	// parallax: go to the recessed point, then toward the light back up to the surface
+	float d = texelFetch(Material, ivec2(gl_FragCoord.xy), 0).x;  // your offset depth target
+	vec3 displaced = view_space_pos * (d / -view_space_pos.z);
+	float below = max(dot(view_space_pos - displaced, ng), 0.0);
+	vec3 receiver = displaced + to_light * (below / max(dot(ng, to_light), 0.2));
+
+	// normal offset in view space, BEFORE the light matrix
+	vec3 light_space_pos = (point_lights[index].light_matrix * vec4(receiver + ng * 0.02, 1.0)).xyz;
+
+	float light_size_uv = point_lights[index].area / point_lights[index].light_near_plane;
 	float receiver_depth = length(light_space_pos);
 	float min_blocker_dist = max(point_lights[index].light_near_plane, point_lights[index].area);
 	float blocker_search_size = light_size_uv * ((receiver_depth - min_blocker_dist) / receiver_depth);
 	blocker_search_size = clamp(blocker_search_size, 0.0, 0.1);
 	float current_depth = receiver_depth / point_lights[index].light_far_plane;
-	vec3 pos = normalize(light_space_pos.xyz);
-	pos.y *= -1;
-	vec3 tangent = normalize(cross(pos, vec3(0,1,0)));
+
+	vec3 pos = normalize(light_space_pos);
+	pos.y *= -1.0;
+	vec3 tangent = normalize(cross(pos, vec3(0, 1, 0)));
 	vec3 bitangent = cross(pos, tangent);
+
 	float accum = 0.0;
-	float count = 0;
-	for(int i = 0; i < PCSS_SAMPLES; i++) {
-		float depth = texture(PointShadowMaps[point_lights[index].shadow_index],normalize(pos + (poisson_disks[i].x * tangent + poisson_disks[i].y * bitangent) * blocker_search_size)).x;
-		if(depth < current_depth) {
+	float count = 0.0;
+	for (int i = 0; i < PCSS_SAMPLES; i++) {
+		float depth = texture(PointShadowMaps[nonuniformEXT(point_lights[index].shadow_index)],
+							  normalize(pos + (poisson_disks[i].x * tangent + poisson_disks[i].y * bitangent) * blocker_search_size)).x;
+		if (depth < current_depth) {
 			accum += depth * point_lights[index].light_far_plane;
 			count++;
 		}
 	}
-	if(count < 1.0) {
-		return 1.0f;
-	}
+	if (count < 1.0) return 1.0;
 	accum /= count;
+
 	float search_width = (receiver_depth - accum) / accum;
 	search_width *= light_size_uv * point_lights[index].light_near_plane / receiver_depth;
 
-	count = 0.0f;
-	for(int i = 0; i < PCSS_SAMPLES; i++) {
-		float depth = texture(PointShadowMaps[point_lights[index].shadow_index], normalize(pos + (poisson_disks[i].x * tangent + poisson_disks[i].y * bitangent) * search_width)).x;
-		if(depth > current_depth) {
-			count++;
-		}
-	}
-	if(count < 1.0f) {
-		return 0.0;
+	count = 0.0;
+	for (int i = 0; i < PCSS_SAMPLES; i++) {
+		float depth = texture(PointShadowMaps[nonuniformEXT(point_lights[index].shadow_index)],
+							  normalize(pos + (poisson_disks[i].x * tangent + poisson_disks[i].y * bitangent) * search_width)).x;
+		if (depth > current_depth) count++;
 	}
 
-	count /= PCSS_SAMPLES;
-
-	return count;
+	return count / float(PCSS_SAMPLES);
 }
-
 #include <shaders/utils/NormalPacking.glsl>
 #include <shaders/utils/PointAttenuationFalloff.glsl>
 #include <shaders/utils/PBR.glsl>

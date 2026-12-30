@@ -32,6 +32,11 @@ private:
 		std::shared_ptr<DynamicProperty<bool>> scalarize_lights;
 		std::shared_ptr<DynamicProperty<uint32_t>> compute_tile_size;
 		std::shared_ptr<DynamicProperty<DynamicPropertyAction>> needs_update;
+		std::shared_ptr<DynamicProperty<float>> screen_space_shadow_distance;
+		std::shared_ptr<DynamicProperty<float>> screen_space_shadow_bias;
+		std::shared_ptr<DynamicProperty<float>> screen_space_shadow_thickness;
+		std::shared_ptr<DynamicProperty<uint32_t>> num_of_screenspace_shadow_samples;
+		std::shared_ptr<DynamicProperty<uint32_t>> num_of_screenspace_shadow_fade_samples;
 	};
 
 	void UpdateClusteredPipeline(bool force_update = false);

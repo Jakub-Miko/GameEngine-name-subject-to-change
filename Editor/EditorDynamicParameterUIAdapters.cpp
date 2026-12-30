@@ -33,16 +33,15 @@ void UIModuleAdapter<bool>::RenderUI() {
 }
 
 void UIModuleAdapter<float>::RenderUI() {;
-    if(ImGui::DragFloat(value->GetName().c_str(), &temp) && ImGui::IsItemDeactivatedAfterEdit()) {
-        value->SetValue(temp);
-        temp = value->GetValueTyped();
+    if (ImGui::DragFloat(value->GetName().c_str(), &temp, 1.0f)) {
+        value->SetValue( temp);
     }
 }
 
 void UIModuleAdapter<uint32_t>::RenderUI() {
-    if(ImGui::DragInt(value->GetName().c_str(), &temp) && ImGui::IsItemDeactivatedAfterEdit()) {
-        value->SetValue(static_cast<uint32_t>(std::max(0,temp)));
-        temp = value->GetValueTyped();
+    temp = static_cast<int>(value->GetValueTyped());
+    if (ImGui::DragInt(value->GetName().c_str(), &temp, 1.0f, 0, INT_MAX)) {
+        value->SetValue(static_cast<uint32_t>(std::max(0, temp)));
     }
 }
 
